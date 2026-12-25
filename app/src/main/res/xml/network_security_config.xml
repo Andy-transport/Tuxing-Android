@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 默认禁止明文 HTTP；交路查询 api.rail.re 走 HTTPS；相册不走网络。 -->
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>
