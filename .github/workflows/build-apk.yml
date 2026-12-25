@@ -1,0 +1,84 @@
+name: Build Tuxing APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify pure native (no WebView)
+        run: |
+          set -euo pipefail
+          if grep -RIn --include='*.kt' -E 'android\.webkit|WebView|loadUrl\(|WebViewClient' app/src; then
+            echo "WebView usage is forbidden in this project" >&2
+            exit 1
+          fi
+          test -f app/src/main/java/com/andytransport/tuxing/MainActivity.kt
+
+      - name: Validate offline pack and permissions
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, pathlib, xml.etree.ElementTree as ET
+          pack = pathlib.Path("app/src/main/assets/trains.json.gz")
+          sha = hashlib.sha256(pack.read_bytes()).hexdigest()
+          assert sha == "56ee93aab92effec82344a04dbe96204f2e5fb4c5680173608ef1dbd34fa45b5", sha
+          coords = pathlib.Path("app/src/main/assets/station_coords.txt").read_text(encoding="utf-8").strip().splitlines()
+          assert len(coords) == 3293, len(coords)
+          manifest = pathlib.Path("app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+          perms = [line for line in manifest.splitlines() if "uses-permission" in line]
+          assert len(perms) == 1 and "android.permission.INTERNET" in perms[0], perms
+          root = ET.parse("app/src/main/res/xml/network_security_config.xml").getroot()
+          base = root.find("base-config")
+          assert base is not None and base.get("cleartextTrafficPermitted") == "false"
+          print("offline pack OK:", sha[:16], "coords:", len(coords))
+          PY
+
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Package and verify APK
+        run: |
+          set -euo pipefail
+          cp app/build/outputs/apk/debug/app-debug.apk Tuxing-Android.apk
+          ls -lh Tuxing-Android.apk
+          sha256sum Tuxing-Android.apk | tee apk-sha256.txt
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/37.0.0"
+          "$BUILD_TOOLS/aapt2" dump badging Tuxing-Android.apk | grep -E "^(package:|minSdkVersion|targetSdkVersion|application-label:|uses-permission:)" | head -n 8
+          "$BUILD_TOOLS/apksigner" verify --verbose Tuxing-Android.apk
+          python3 - <<'PY'
+          import zipfile
+          z = zipfile.ZipFile("Tuxing-Android.apk")
+          assert z.testzip() is None, "corrupt apk"
+          names = z.namelist()
+          assert "AndroidManifest.xml" in names and "classes.dex" in names
+          assert any(n.startswith("res/") for n in names)
+          assert "assets/station_coords.txt" in names, "missing station coords asset"
+          assert ("assets/trains.json" in names) or ("assets/trains.json.gz" in names), "missing offline pack asset"
+          print("APK entries:", len(names))
+          PY
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tuxing-Android-apk
+          path: |
+            Tuxing-Android.apk
+            apk-sha256.txt
+          if-no-files-found: error
