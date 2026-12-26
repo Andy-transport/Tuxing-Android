@@ -12,8 +12,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -36,12 +37,15 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -62,7 +66,6 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -77,7 +80,6 @@ import androidx.core.view.WindowCompat
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -603,41 +605,44 @@ private fun BoxScope.MapSideButtons(store: TuxingStore, backdrop: Backdrop?) {
 // MARK: - 底部悬浮液态玻璃导航栏（5 Tab）
 
 /**
- * 底部悬浮液态玻璃导航栏（全应用悬浮控制层里最大的采样容器）：
- * - 外层胶囊只做 **1 次** 轻量固定折射：vibrancy + blur(6dp) + lens(8dp, 12dp, 单次采样) + 高光 + 双层细描边；
- *   半径是固定常量，按压/拖动途中不改任何 RenderEffect 参数，避免逐帧重建模糊核 / AGSL shader；
- * - 选中指示器是 **零采样** 轻玻璃高光胶囊（半透明蓝 / 白渐变 + 顶部高光细描边 + 轻投影），
- *   只走 graphicsLayer 的 translationX / scaleX / scaleY 硬件图层合成，滑动不产生任何采样开销；
- * - 支持在底栏上水平拖动跟手移动指示器，松手按位置 + 速度投影吸附到最近 tab。
- *
- * ⚠️ 层级红线：底栏整体位于内容层 `layerBackdrop` 记录层**之外**（兄弟节点）；内容层子树内没有任何 drawBackdrop，
- * 不会出现「记录层采样自身」的循环（该循环是 StationScreen-Android v1.0.0 冷启动 SIGSEGV 的根因）。
+ * 底栏保持单层实时折射。五个 Tab 的位置统一使用 0..tabs.lastIndex，
+ * 拖动时直接更新浮点位置，松手时才做一次弹簧吸附和页面切换。
+ * 内容层没有 drawBackdrop；地图手势与各页面查询逻辑不变。
  */
 @Composable
 fun BottomGlassNav(store: TuxingStore, backdrop: Backdrop?, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val tabs = remember { Tab.entries.toList() }
-    val lastIndex = (tabs.size - 1).toFloat()
+    val lastIndex = tabs.lastIndex.toFloat()
 
-    val indicator = remember {
-        Animatable(store.selectedTab.ordinal.toFloat().coerceIn(0f, lastIndex))
-    }
+    val indicator = remember { Animatable(store.selectedTab.ordinal.toFloat()) }
     val press = remember { Animatable(0f) }
+    val boost = remember(press) { { press.value } }
     var isDragging by remember { mutableStateOf(false) }
-    var dragVelocity by remember { mutableFloatStateOf(0f) }
+    var dragPosition by remember { mutableFloatStateOf(store.selectedTab.ordinal.toFloat()) }
+    var settleVelocity by remember { mutableFloatStateOf(0f) }
+    val visualTab by remember(store, tabs) {
+        derivedStateOf {
+            if (isDragging) tabs[dragPosition.roundToInt().coerceIn(0, tabs.lastIndex)]
+            else store.selectedTab
+        }
+    }
 
     val indicatorSpring = remember {
-        spring<Float>(dampingRatio = 0.88f, stiffness = 620f, visibilityThreshold = 0.002f)
+        spring<Float>(dampingRatio = 0.92f, stiffness = 470f, visibilityThreshold = 0.002f)
     }
     val pressSpring = remember {
-        spring<Float>(dampingRatio = 0.70f, stiffness = 640f, visibilityThreshold = 0.001f)
+        spring<Float>(dampingRatio = 0.82f, stiffness = 560f, visibilityThreshold = 0.001f)
     }
 
-    LaunchedEffect(store.selectedTab) {
-        val target = store.selectedTab.ordinal.toFloat().coerceIn(0f, lastIndex)
-        if (!isDragging && indicator.targetValue != target) {
-            indicator.animateTo(target, indicatorSpring)
+    // 统一的吸附动画入口：点击、拖动松手或从地图等子页跳转，都走同一条路径。
+    LaunchedEffect(store.selectedTab, isDragging) {
+        if (!isDragging) {
+            val target = store.selectedTab.ordinal.toFloat().coerceIn(0f, lastIndex)
+            val initialVelocity = settleVelocity
+            settleVelocity = 0f
+            indicator.animateTo(target, indicatorSpring, initialVelocity = initialVelocity)
         }
     }
 
@@ -649,6 +654,12 @@ fun BottomGlassNav(store: TuxingStore, backdrop: Backdrop?, modifier: Modifier =
     ) {
         val tabWidth = ((maxWidth - 8.dp) / tabs.size).coerceAtLeast(1.dp)
         val tabWidthPx = with(density) { tabWidth.toPx() }.coerceAtLeast(1f)
+        val dragState = rememberDraggableState { delta ->
+            if (isDragging && delta.isFinite()) {
+                // 触摸坐标直接更新状态，不为每个事件另启协程。
+                dragPosition = (dragPosition + delta / tabWidthPx).coerceIn(0f, lastIndex)
+            }
+        }
 
         LiquidGlassSurface(
             backdrop = backdrop,
@@ -657,85 +668,52 @@ fun BottomGlassNav(store: TuxingStore, backdrop: Backdrop?, modifier: Modifier =
             tone = GlassTone.NEUTRAL,
             contentPadding = PaddingValues(4.dp),
             pressScale = 1f,
-            boost = { press.value },
-            lensHeight = 8.dp,
-            lensAmount = 12.dp,
-            blurRadius = 6.dp
+            boost = boost,
+            lensHeight = 10.dp,
+            lensAmount = 14.dp,
+            blurRadius = 4.dp
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(tabWidthPx, tabs.size) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val startX = down.position.x
-                            var dragging = false
-                            var lastX = startX
-                            var lastUptime = down.uptimeMillis
-                            dragVelocity = 0f
+                    .draggable(
+                        state = dragState,
+                        orientation = Orientation.Horizontal,
+                        onDragStarted = {
+                            // 从当前动画位置接续，而不是跳回上一个已选 Tab。
+                            dragPosition = indicator.value.coerceIn(0f, lastIndex)
+                            isDragging = true
+                            indicator.stop()
                             scope.launch { press.animateTo(1f, pressSpring) }
-                            try {
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) break
-                                    val dx = change.position.x - lastX
-                                    val dt = change.uptimeMillis - lastUptime
-                                    lastX = change.position.x
-                                    lastUptime = change.uptimeMillis
-                                    if (!dragging && abs(change.position.x - startX) > viewConfiguration.touchSlop) {
-                                        dragging = true
-                                        isDragging = true
-                                    }
-                                    if (dragging) {
-                                        change.consume()
-                                        val next = (indicator.value + dx / tabWidthPx).coerceIn(0f, lastIndex)
-                                        scope.launch(start = CoroutineStart.UNDISPATCHED) { indicator.snapTo(next) }
-                                        if (dt > 0L) {
-                                            val rawVelocity = (dx / dt) * 1000f / tabWidthPx
-                                            if (rawVelocity.isFinite()) {
-                                                dragVelocity += (rawVelocity - dragVelocity) * 0.45f
-                                            } else {
-                                                dragVelocity = 0f
-                                            }
-                                        }
-                                    }
-                                }
-                            } finally {
-                                val releaseVelocity = dragVelocity
-                                dragVelocity = 0f
-                                scope.launch { press.animateTo(0f, pressSpring) }
-                                if (dragging) {
-                                    val projected = indicator.value + (releaseVelocity * 0.04f).coerceIn(-0.30f, 0.30f)
-                                    val target = projected.roundToInt().coerceIn(0, tabs.size - 1)
-                                    val targetTab = tabs[target]
-                                    isDragging = false
-                                    scope.launch {
-                                        indicator.animateTo(
-                                            targetValue = target.toFloat(),
-                                            animationSpec = indicatorSpring,
-                                            initialVelocity = (releaseVelocity * 0.45f).coerceIn(-10f, 10f)
-                                        )
-                                    }
-                                    if (targetTab != store.selectedTab) {
-                                        store.switchTab(targetTab)
-                                    }
-                                }
+                        },
+                        onDragStopped = { velocity ->
+                            if (isDragging) {
+                                val v = if (velocity.isFinite()) velocity / tabWidthPx else 0f
+                                val target = (dragPosition + (v * 0.065f).coerceIn(-0.42f, 0.42f))
+                                    .roundToInt().coerceIn(0, tabs.lastIndex)
+                                // 让松手动画从指尖所在的位置开始，不闪回；松手时才切换页面。
+                                indicator.snapTo(dragPosition)
+                                settleVelocity = (v * 0.32f).coerceIn(-10f, 10f)
+                                store.switchTab(tabs[target])
+                                isDragging = false
                             }
+                            scope.launch { press.animateTo(0f, pressSpring) }
                         }
-                    }
+                    )
             ) {
                 NavIndicator(
                     width = tabWidth,
-                    indicator = indicator,
-                    press = press,
-                    isDragging = { isDragging },
-                    dragVelocity = { dragVelocity },
+                    lastIndex = lastIndex,
+                    position = { if (isDragging) dragPosition else indicator.value },
+                    pressProgress = boost,
                     modifier = Modifier.fillMaxHeight()
                 )
-                Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxSize().selectableGroup(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     for (tab in tabs) {
-                        NavTab(store, tab, Modifier.weight(1f))
+                        NavTab(store, tab, visualTab == tab, Modifier.weight(1f))
                     }
                 }
             }
@@ -748,10 +726,9 @@ fun BottomGlassNav(store: TuxingStore, backdrop: Backdrop?, modifier: Modifier =
 @Composable
 private fun NavIndicator(
     width: androidx.compose.ui.unit.Dp,
-    indicator: Animatable<Float, *>,
-    press: Animatable<Float, *>,
-    isDragging: () -> Boolean,
-    dragVelocity: () -> Float,
+    lastIndex: Float,
+    position: () -> Float,
+    pressProgress: () -> Float,
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
@@ -764,15 +741,15 @@ private fun NavIndicator(
         if (dark) {
             Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.14f),
-                    p.blue.copy(alpha = 0.30f)
+                    Color.White.copy(alpha = 0.12f),
+                    p.blue.copy(alpha = 0.24f)
                 )
             )
         } else {
             Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.86f),
-                    p.blue.copy(alpha = 0.28f)
+                    Color.White.copy(alpha = 0.54f),
+                    p.blue.copy(alpha = 0.18f)
                 )
             )
         }
@@ -787,17 +764,14 @@ private fun NavIndicator(
     }
 
     val layerBlock: GraphicsLayerScope.() -> Unit = {
-        val value = indicator.value
-        translationX = (if (value.isFinite()) value.coerceIn(0f, 1f) else 0f) * widthPx
-        val progress = sanitizeProgress(press.value)
-        val rawVelocity = if (isDragging()) dragVelocity() else indicator.velocity
-        val v = if (rawVelocity.isFinite()) (rawVelocity / 14f).coerceIn(-1f, 1f) else 0f
-        val stretch = (v * 0.12f).coerceIn(-0.05f, 0.05f)
-        val squash = (v * 0.18f).coerceIn(-0.04f, 0.04f)
-        val base = 1f + 0.03f * progress
+        val value = position().let { if (it.isFinite()) it.coerceIn(0f, lastIndex) else 0f }
+        // 原代码错误地夹到 0..1，导致规划图/地图/关于三项的指示器停在交路。
+        translationX = value * widthPx
+        val progress = sanitizeProgress(pressProgress())
+        val between = (abs(value - value.roundToInt()) * 2f).coerceIn(0f, 1f)
         transformOrigin = TransformOrigin(0.5f, 0.5f)
-        scaleX = base * (1f + stretch)
-        scaleY = base * (1f - squash)
+        scaleX = 1f + 0.055f * between + 0.018f * progress
+        scaleY = 1f - 0.04f * between + 0.018f * progress
     }
 
     Box(
@@ -805,7 +779,7 @@ private fun NavIndicator(
             .width(width)
             .graphicsLayer(layerBlock)
             .shadow(
-                elevation = 5.dp,
+                elevation = 2.dp,
                 shape = shape,
                 clip = false,
                 ambientColor = if (dark) Color.Black else p.shadow,
@@ -814,7 +788,7 @@ private fun NavIndicator(
             .clip(shape)
             .drawBehind {
                 drawRect(fillBrush)
-                val progress = sanitizeProgress(press.value)
+                val progress = sanitizeProgress(pressProgress())
                 val overlay = (if (dark) 0.07f else 0.18f) * progress
                 if (overlay > 0.001f) drawRect(Color.White.copy(alpha = overlay))
                 strokeGlassShape(shape = shape, brush = rimBrush, width = 1.1.dp.toPx())
@@ -829,18 +803,18 @@ private fun NavIndicator(
 }
 
 @Composable
-private fun RowScope.NavTab(store: TuxingStore, tab: Tab, modifier: Modifier) {
+private fun RowScope.NavTab(store: TuxingStore, tab: Tab, visuallySelected: Boolean, modifier: Modifier) {
     val p = LocalPalette.current
     val selected = store.selectedTab == tab
     val interaction = remember { MutableInteractionSource() }
     val tabPressScale = rememberPressScale(interaction, pressedScale = 0.92f)
-    val active by animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
+    val active = animateFloatAsState(
+        targetValue = if (visuallySelected) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.80f, stiffness = 480f),
         label = "navTabActive"
     )
     val tint = androidx.compose.animation.animateColorAsState(
-        targetValue = if (selected) p.blue else p.textSecondary,
+        targetValue = if (visuallySelected) p.blue else p.textSecondary,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
         label = "navTabTint"
     )
@@ -850,14 +824,15 @@ private fun RowScope.NavTab(store: TuxingStore, tab: Tab, modifier: Modifier) {
             .fillMaxHeight()
             .graphicsLayer {
                 val press = tabPressScale.value
-                val a = active
+                val a = active.value
                 val s = press * (0.97f + 0.03f * a)
                 val safe = if (s.isFinite()) s else 1f
                 scaleX = safe
                 scaleY = safe
             }
             .clip(shape)
-            .clickable(
+            .selectable(
+                selected = selected,
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Tab,

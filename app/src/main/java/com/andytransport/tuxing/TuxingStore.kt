@@ -61,8 +61,8 @@ class TuxingStore(context: Context) {
 
     // MARK: - 车次查询表单
 
-    var from by mutableStateOf(Station("锦州北", "JFT"))
-    var to by mutableStateOf(Station("北京朝阳", "IFP"))
+    var from by mutableStateOf(Station("北京南", "VNP"))
+    var to by mutableStateOf(Station("上海虹桥", "AOH"))
     var date by mutableStateOf(todayShanghai().coerceToPack())
 
     var compareBefore by mutableStateOf(todayShanghai().coerceToPack())
