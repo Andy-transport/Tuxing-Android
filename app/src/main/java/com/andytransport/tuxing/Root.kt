@@ -26,16 +26,20 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -66,7 +70,6 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -196,46 +199,32 @@ private fun handleBack(store: TuxingStore) {
 
 @Composable
 private fun SplashScreen(palette: Palette, alpha: Animatable<Float, *>) {
-    BoxWithConstraints(
-        Modifier
+    // 开屏图标与文字只排在安全显示区内（避开状态栏、导航栏、挖孔 / 刘海与屏幕圆角）：
+    // 以安全区中心为基准，图标中心上移 36dp（96dp 图标）、TrackGo 文字中心下移 45dp（与 iOS 开屏一致）。
+    // 背景色仍铺满整屏（含状态栏 / 挖孔区域），淡出时与内容层无缝衔接。
+    Box(
+        modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
                 val a = alpha.value
                 this.alpha = if (a.isFinite()) a.coerceIn(0f, 1f) else 0f
             }
             .background(palette.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+        contentAlignment = Alignment.Center
     ) {
-        val w = maxWidth
-        val h = maxHeight
-        // 与 iOS 开屏一致：图标中心 = 全屏中心 y-36（96dp），TrackGo 文字中心 = 全屏中心 y+45。
         Image(
             painter = painterResource(id = R.drawable.splash_icon),
             contentDescription = "途行",
             modifier = Modifier
+                .offset(y = (-36).dp)
                 .size(96.dp)
-                .offsetPercent(w, h, 0.5f, 0f, yShift = -36.dp)
         )
         BasicText(
             "TrackGo",
             style = textStyle(palette.textPrimary, 28f, FontWeight.SemiBold),
-            modifier = Modifier.offsetPercent(w, h, 0.5f, 0f, yShift = 45.dp)
+            modifier = Modifier.offset(y = 45.dp)
         )
-    }
-}
-
-/// 把组件中心定位到 (w*fx, h*fy + yShift)（通过 layout 位移实现）。
-private fun Modifier.offsetPercent(
-    w: androidx.compose.ui.unit.Dp,
-    h: androidx.compose.ui.unit.Dp,
-    fx: Float,
-    fy: Float,
-    yShift: androidx.compose.ui.unit.Dp
-): Modifier = this.layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-    val cx = (w.toPx() * fx).roundToInt() - placeable.width / 2
-    val cy = (h.toPx() * fy).roundToInt() + yShift.roundToPx() - placeable.height / 2
-    layout(constraints.maxWidth, constraints.maxHeight) {
-        placeable.place(cx, cy)
     }
 }
 

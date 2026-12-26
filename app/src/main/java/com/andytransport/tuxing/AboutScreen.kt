@@ -142,7 +142,7 @@ fun AboutContent(store: TuxingStore) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     BasicText("版本", style = textStyle(p.textSecondary, 14f), modifier = Modifier.weight(1f))
-                    BasicText("1.0.1 (2)", style = textStyle(p.textSecondary, 14f))
+                    BasicText("1.0.2 (3)", style = textStyle(p.textSecondary, 14f))
                 }
                 if (store.safeMode) {
                     BasicText(

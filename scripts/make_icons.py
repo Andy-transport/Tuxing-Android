@@ -34,11 +34,15 @@ def main() -> None:
     master = Image.open(MASTER).convert("RGB")
     assert master.size == (1024, 1024), master.size
 
-    # 1) 自适应图标前景：108dp 画布，图标缩到 72dp（约 66.7%），四周透明，圆角透明角。
-    fg_art = master.resize((684, 684), Image.LANCZOS).convert("RGBA")
-    fg_art.putalpha(round_mask(684))
+    # 1) 自适应图标前景：108dp 画布，图标缩到中央 66dp 安全区（约 61.1%），
+    #    四周留白透明、圆角透明，避免被桌面圆形/圆角矩形遮罩裁切，也为 Android 12+
+    #    系统启动屏（108dp 前景取中央 72dp 视口）留出安全留白。
+    fg_art_px = round(1024 * 66 / 108)  # 626px
+    fg_off = (1024 - fg_art_px) // 2
+    fg_art = master.resize((fg_art_px, fg_art_px), Image.LANCZOS).convert("RGBA")
+    fg_art.putalpha(round_mask(fg_art_px))
     fg = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
-    fg.alpha_composite(fg_art, (170, 170))
+    fg.alpha_composite(fg_art, (fg_off, fg_off))
 
     for name, px in DENSITIES.items():
         out = RES / f"mipmap-{name}"
