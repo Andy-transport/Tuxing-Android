@@ -1,5 +1,6 @@
 package com.andytransport.tuxing
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -79,10 +81,17 @@ fun AboutContent(store: TuxingStore) {
             }
         }
 
-        // 离线时刻表与 CC BY 4.0 署名
-        SolidCard {
+        // 离线时刻表与 CC BY 4.0 署名：整张卡可点。
+        SolidCard(modifier = Modifier.clickable(role = Role.Button) { store.openOfflineTimetable() }) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                BasicText("离线时刻表", style = textStyle(p.textPrimary, 15f, FontWeight.Bold))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BasicText("离线时刻表", style = textStyle(p.textPrimary, 15f, FontWeight.Bold), modifier = Modifier.weight(1f))
+                    BasicText("查看", style = textStyle(p.blue, 12f, FontWeight.SemiBold))
+                    GlyphIcon(Glyph.CHEVRON_RIGHT, p.textMuted, 14.dp)
+                }
                 BasicText(
                     "车次与调图对比完全离线，使用预置数据包 ${pack.feedVersionText}，覆盖 ${pack.feedStartText} 至 ${pack.feedEndText}，" +
                         "共 ${pack.trainCount} 趟、${pack.stationCount} 站。图定时刻，临客加开、停运与晚点不在内。",
@@ -142,7 +151,7 @@ fun AboutContent(store: TuxingStore) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     BasicText("版本", style = textStyle(p.textSecondary, 14f), modifier = Modifier.weight(1f))
-                    BasicText("1.0.2 (3)", style = textStyle(p.textSecondary, 14f))
+                    BasicText("1.0.3 (4)", style = textStyle(p.textSecondary, 14f))
                 }
                 if (store.safeMode) {
                     BasicText(

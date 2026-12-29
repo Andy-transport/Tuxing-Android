@@ -233,6 +233,7 @@ private fun ActiveContent(store: TuxingStore) {
     when (store.selectedTab) {
         Tab.TRAIN -> when (val route = store.trainStack.lastOrNull()) {
             null -> TrainHomeContent(store)
+            is TrainRoute.Timetable -> OfflineTimetableContent(store)
             is TrainRoute.Results -> TrainResultsContent(store, route)
             is TrainRoute.Detail -> TrainDetailContent(store, route)
             is TrainRoute.Compare -> CompareFormContent(store, route)
@@ -270,6 +271,7 @@ private fun BoxScope.AppOverlays(store: TuxingStore, backdrop: Backdrop?) {
                 ) {
                     FloatingBackButton(onClick = { store.pop() }, backdrop = backdrop)
                     val title = when (route) {
+                        is TrainRoute.Timetable -> "离线时刻表"
                         is TrainRoute.Results -> "${route.from.name} → ${route.to.name}"
                         is TrainRoute.Detail -> route.result.train.code
                         is TrainRoute.Compare -> "调图对比"

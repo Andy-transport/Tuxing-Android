@@ -49,7 +49,9 @@ class TuxingStore(context: Context) {
     }
 
     fun pop() {
-        if (trainStack.isNotEmpty()) trainStack.removeAt(trainStack.size - 1)
+        if (trainStack.isEmpty()) return
+        val route = trainStack.removeAt(trainStack.size - 1)
+        if (route is TrainRoute.Timetable) selectedTab = route.returnTo
     }
 
     /// 结果页类型筛选（悬浮玻璃胶囊条与内容列表共用）。
@@ -57,6 +59,18 @@ class TuxingStore(context: Context) {
 
     fun switchTab(tab: Tab) {
         selectedTab = tab
+    }
+
+    // 离线时刻表：查询条件随详情返回保留。
+    var timetableSearch by mutableStateOf("")
+    var timetableDate by mutableStateOf(todayShanghai().coerceToPack())
+
+    fun openOfflineTimetable() {
+        val returnTo = selectedTab
+        timetableSearch = ""
+        timetableDate = date
+        push(TrainRoute.Timetable(returnTo))
+        selectedTab = Tab.TRAIN
     }
 
     // MARK: - 车次查询表单

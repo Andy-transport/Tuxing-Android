@@ -95,12 +95,14 @@ data class TrainResult(
 
 /// 车次查询 Tab 的页面栈路由。
 sealed interface TrainRoute {
+    data class Timetable(val returnTo: Tab) : TrainRoute
     data class Results(val from: Station, val to: Station, val date: LocalDate) : TrainRoute
     data class Detail(
         val result: TrainResult,
         val from: Station,
         val to: Station,
-        val date: LocalDate
+        val date: LocalDate,
+        val offlineOnly: Boolean = false
     ) : TrainRoute
     data class Compare(val from: Station, val to: Station) : TrainRoute
     data class CompareResults(

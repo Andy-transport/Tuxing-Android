@@ -345,10 +345,15 @@ fun TrainHomeContent(store: TuxingStore) {
             }
         }
 
-        // 离线时刻表说明卡
-        SolidCard {
+        // 整张卡可点，进入真正的离线车次时刻表。
+        SolidCard(modifier = Modifier.clickable(role = Role.Button) { store.openOfflineTimetable() }) {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                BasicText("离线时刻表", style = textStyle(p.textPrimary, 14f, FontWeight.Bold))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BasicText("离线时刻表", style = textStyle(p.textPrimary, 14f, FontWeight.Bold), modifier = Modifier.weight(1f))
+                    BasicText("查看", style = textStyle(p.blue, 12f, FontWeight.SemiBold))
+                    Spacer(Modifier.width(6.dp))
+                    GlyphIcon(Glyph.CHEVRON_RIGHT, p.textMuted, 14.dp)
+                }
                 BasicText(
                     "数据包 ${pack.feedVersionText} · 覆盖 ${pack.feedStartText} 至 ${pack.feedEndText} · ${pack.trainCount} 趟 / ${pack.stationCount} 站。" +
                         "图定时刻，完全离线查询；临客加开、停运与晚点不在内，出行请以车站公告为准。仅查询，不售票。",
@@ -571,7 +576,7 @@ fun TrainDetailContent(store: TuxingStore, route: TrainRoute.Detail) {
         }
 
         // 交路与运用（联网 api.rail.re，本地缓存）
-        RoutingSectionContent(trainCode = train.code)
+        if (!route.offlineOnly) RoutingSectionContent(trainCode = train.code)
     }
 }
 
